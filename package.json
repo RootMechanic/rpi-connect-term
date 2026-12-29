@@ -1,0 +1,42 @@
+{
+  "name": "rpi-connect-term",
+  "version": "1.0.0",
+  "description": "Interactive terminal for the Raspberry Pi Connect remote shell (WebRTC)",
+  "license": "MIT",
+  "author": "RootMechanic",
+  "bin": {
+    "rpi-connect-term": "rpi-connect.js"
+  },
+  "files": [
+    "rpi-connect.js",
+    "README.md",
+    "REQUIREMENTS.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node rpi-connect.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "raspberry-pi",
+    "raspberry-pi-connect",
+    "webrtc",
+    "terminal",
+    "remote-shell",
+    "playwright"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RootMechanic/rpi-connect-term.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RootMechanic/rpi-connect-term/issues"
+  },
+  "homepage": "https://github.com/RootMechanic/rpi-connect-term#readme",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
