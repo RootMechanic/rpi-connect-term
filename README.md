@@ -12,6 +12,7 @@ Terminal interactiva para el **remote shell de Raspberry Pi Connect** usando Web
 - Reenvía el tamaño de la terminal (`SIGWINCH`) para que las aplicaciones de pantalla completa se vean bien.
 - Guarda la sesión (enlace + cookies) con permisos `0600` para no tener que pegar las cookies en cada ejecución.
 - Detecta cookies caducadas o inválidas y te pide unas nuevas.
+- Modo `--check` para comprobar si el enlace y las cookies siguen funcionando sin abrir el shell interactivo.
 - También acepta la cookie `_connect_session` en valor crudo o como cabecera `Cookie:`.
 
 ## Requisitos
@@ -86,6 +87,7 @@ Cuando aparece el mensaje `Conexión establecida`, ya tienes una terminal real c
     --new               Ignora la sesión guardada y pide enlace/cookies nuevos
     --forget            Borra la sesión guardada y sale
     --no-save           No guarda las cookies tras conectar
+    --check             Comprueba enlace y cookies y sale (sin shell interactivo)
 -h, --help              Muestra la ayuda
 ```
 
@@ -108,6 +110,9 @@ Ejemplos:
 
 # Borrar la sesión guardada
 ./rpi-connect.js --forget
+
+# Comprobar si el enlace y las cookies siguen valiendo
+./rpi-connect.js --check
 ```
 
 ## Sesión guardada
@@ -121,6 +126,53 @@ Si la conexión funciona, el programa guarda el enlace y las cookies en:
 con permisos `0600` (solo tu usuario). La siguiente ejecución sin argumentos usa esa sesión y conecta directamente, sin volver a pedir el enlace ni las cookies.
 
 Si las cookies caducan, el programa lo detecta y te pide unas nuevas. También puedes usar `--new` para forzarlo o `--no-save` para no guardar nada.
+
+## Comprobar si el enlace y las cookies siguen funcionando
+
+El enlace del dispositivo (la URL con el UUID) no caduca por sí solo: sigue
+siendo válido mientras el dispositivo esté en tu cuenta de Raspberry Pi Connect.
+Lo que caduca es la cookie de sesión. Si el dispositivo se elimina de la cuenta o
+se usa otra cuenta, el enlace también deja de funcionar. En ambos casos el
+síntoma puede ser parecido.
+
+Para saber qué falla sin abrir el shell interactivo:
+
+```bash
+./rpi-connect.js --check
+```
+
+Este modo:
+
+1. Valida el formato del enlace y de las cookies.
+2. Comprueba la autenticación real contra `connect.raspberrypi.com`.
+3. Espera hasta 30 segundos a que la Raspberry Pi abra el remote shell.
+
+Resultados:
+
+| Situación | Mensaje | Código de salida |
+|---|---|---|
+| Enlace y cookies válidos; la Pi responde | `✓ Enlace y cookies válidos.` y `Comprobación correcta.` | `0` |
+| Cookie caducada o inválida | `Las cookies no son válidas o han caducado.` | `1` |
+| Cookie válida, pero la Pi no responde | `Las cookies son válidas, pero la Raspberry Pi no respondió a tiempo...` | `1` |
+| Enlace inválido, dispositivo inexistente o de otra cuenta | `No se pudo abrir el remote shell...` | `1` |
+
+También se puede usar sin interacción:
+
+```bash
+./rpi-connect.js --check --no-save \
+  --url "https://connect.raspberrypi.com/devices/<UUID>/remote-shell-session" \
+  --cookies cookies.json
+```
+
+El modo normal ya detecta una cookie caducada al conectar y te pide una nueva.
+`--check` sirve para comprobarlo antes, para diagnosticar qué ha fallado o para
+usarlo desde un script. Si la comprobación es correcta, actualiza la sesión
+guardada (salvo que uses `--no-save`). El código de salida es `0` si todo está
+bien y `1` si algo falla.
+
+La fecha exacta de caducidad de la cookie la controla el servidor de Raspberry
+Pi Connect; la cookie de sesión no lleva una fecha local fiable. Por eso la
+comprobación se hace contra el servidor.
 
 ## Cómo funciona
 
@@ -162,7 +214,8 @@ No se implementa el protocolo SSH de Connect. Esta herramienta usa el modo de sh
 | `No se encontró Chromium/Chrome` | Instala Chromium/Chrome o ejecuta `npx playwright-core install chromium`. También puedes definir `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. |
 | `npm install` falla con un error de caché de solo lectura | Usa `npm install --cache ./.npm-cache` o define `npm_config_cache` en un directorio escribible. |
 | `Las cookies no son válidas o han caducado` | Vuelve a iniciar sesión en `connect.raspberrypi.com` y exporta cookies nuevas. |
-| `Tiempo de espera agotado esperando respuesta del dispositivo` | Comprueba que la Raspberry Pi está encendida, con Raspberry Pi Connect activo y conexión a internet. |
+| `Las cookies son válidas, pero la Raspberry Pi no respondió a tiempo` | Comprueba que la Raspberry Pi está encendida, con Raspberry Pi Connect activo y conexión a internet. |
+| `No se pudo abrir el remote shell` | Revisa el enlace y el UUID del dispositivo; debe existir y pertenecer a tu cuenta de Connect. |
 | `Este dispositivo usa el protocolo 1` | Esta herramienta solo soporta el protocolo 0 del remote shell. |
 | `Esta herramienta necesita una terminal interactiva` | Ejecútala directamente en una terminal; no la uses con la entrada/salida redirigida a una tubería. |
 | El prompt se muestra repetido al conectar | Es cosmético: la página y la herramienta envían eventos de tamaño iniciales. No afecta al uso. |

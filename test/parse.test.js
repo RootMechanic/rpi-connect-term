@@ -41,11 +41,12 @@ test('parseSessionUrl rejects a URL without a device id', () => {
 
 test('parseArgs accepts url, cookies and flags', () => {
   assert.deepEqual(
-    parseArgs(['--url', SESSION_URL, '--cookies', 'cookies.json', '--no-save', '--new']),
+    parseArgs(['--url', SESSION_URL, '--cookies', 'cookies.json', '--no-save', '--new', '--check']),
     {
       url: SESSION_URL,
       cookiesFile: 'cookies.json',
       newSession: true,
+      check: true,
       forget: false,
       noSave: true,
       help: false,

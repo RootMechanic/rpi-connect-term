@@ -29,6 +29,7 @@ const CONFIG_DIR = path.join(
 const CONFIG_FILE = path.join(CONFIG_DIR, 'session.json')
 
 class AuthError extends Error {}
+class DeviceTimeoutError extends Error {}
 class UsageError extends Error {}
 
 // ---------------------------------------------------------------------------
@@ -51,10 +52,15 @@ Opciones:
       --new              Ignora la sesión guardada y pide enlace/cookies nuevos
       --forget           Borra la sesión guardada y sale
       --no-save          No guarda las cookies tras conectar
+      --check            Comprueba enlace y cookies y sale (sin shell interactivo)
   -h, --help             Muestra esta ayuda
 
 Dentro de la terminal conectada:
   Ctrl-]                 Cierra la sesión localmente y vuelve a tu shell
+
+Con --check se valida el formato del enlace y de las cookies, la autenticación
+real contra connect.raspberrypi.com y que la Raspberry Pi responda. Devuelve
+código de salida 0 si todo está bien y 1 si algo falla.
 
 La cookie se guarda en: ${CONFIG_FILE}
 (permisos 0600; se guarda solo si la conexión funciona)
@@ -65,6 +71,7 @@ function parseArgs(argv) {
     url: null,
     cookiesFile: null,
     newSession: false,
+    check: false,
     forget: false,
     noSave: false,
     help: false,
@@ -73,6 +80,7 @@ function parseArgs(argv) {
     const a = argv[i]
     if (a === '-h' || a === '--help') opts.help = true
     else if (a === '--new') opts.newSession = true
+    else if (a === '--check') opts.check = true
     else if (a === '--forget') opts.forget = true
     else if (a === '--no-save') opts.noSave = true
     else if (a === '-u' || a === '--url') {
@@ -489,7 +497,9 @@ async function connect(args, session, cookies) {
   const { chromium } = loadPlaywright()
   const executablePath = findChromium(chromium)
 
-  console.log(`Conectando con el dispositivo ${session.deviceId}...`)
+  console.log(args.check
+    ? `Comprobando el dispositivo ${session.deviceId}...`
+    : `Conectando con el dispositivo ${session.deviceId}...`)
   const browser = await chromium.launch({
     executablePath,
     headless: true,
@@ -578,6 +588,10 @@ async function connect(args, session, cookies) {
       openPromiseResolve = resolve
       openPromiseReject = reject
     })
+    // La página puede cerrarse antes de que lleguemos a esperar esta promesa
+    // (por ejemplo, si la autenticación falla). Mantener un handler evita un
+    // unhandled rejection y deja que el error real se propague con normalidad.
+    openPromise.catch(() => {})
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     await context.addCookies(cookies)
@@ -638,7 +652,10 @@ async function connect(args, session, cookies) {
       if (info.path.includes('sign-in') || lower.includes('sign in') || lower.includes('sign-in')) {
         throw new AuthError('Las cookies no son válidas o han caducado.')
       }
-      throw new Error('La página del remote shell no cargó correctamente: ' + info.title)
+      throw new Error(
+        'No se pudo abrir el remote shell (' + info.title + '). ' +
+        'El enlace puede no ser válido o el dispositivo no pertenece a esta cuenta.',
+      )
     }
     if (info.protocol && info.protocol !== '0') {
       throw new Error(
@@ -663,11 +680,14 @@ async function connect(args, session, cookies) {
       statusBusy = false
     }, 1500)
 
-    const timeoutMs = 150000
+    const timeoutMs = args.check ? 30000 : 150000
     let timeoutId
     const timeoutPromise = new Promise((_resolve, reject) => {
       timeoutId = setTimeout(() => {
-        reject(new Error('Tiempo de espera agotado esperando respuesta del dispositivo.'))
+        reject(new DeviceTimeoutError(
+          'Las cookies son válidas, pero la Raspberry Pi no respondió a tiempo. ' +
+          'Comprueba que esté encendida y con Raspberry Pi Connect activo.',
+        ))
       }, timeoutMs)
     })
 
@@ -697,6 +717,13 @@ async function connect(args, session, cookies) {
       }
     }
 
+    if (args.check) {
+      console.log('✓ Enlace y cookies válidos.')
+      console.log('✓ La Raspberry Pi responde y el remote shell está disponible.')
+      console.log('Comprobación correcta.')
+      return
+    }
+
     console.log('Conexión establecida. Pulsa Ctrl-] para salir.')
     terminalActive = true
 
@@ -714,6 +741,7 @@ async function connect(args, session, cookies) {
 
     await endPromise
   } finally {
+    ending = true
     if (statusTimer) {
       clearInterval(statusTimer)
       statusTimer = null
@@ -743,7 +771,7 @@ async function main() {
   }
 
   const interactive = !!(process.stdin.isTTY && process.stdout.isTTY)
-  if (!interactive) {
+  if (!interactive && !args.check) {
     throw new UsageError(
       'Esta herramienta necesita una terminal interactiva (stdin y stdout deben ser un TTY).',
     )
@@ -763,17 +791,23 @@ async function main() {
     cookiesInput = saved.cookies
   }
 
-  let prompter = createPrompter()
+  let prompter = null
+  const getPrompter = () => {
+    if (!prompter) {
+      if (!process.stdin.isTTY) {
+        throw new UsageError(
+          'Faltan el enlace o las cookies y no hay una terminal interactiva para pedirlos.',
+        )
+      }
+      prompter = createPrompter()
+    }
+    return prompter
+  }
 
   let session
   for (;;) {
     if (!urlInput) {
-      try {
-        urlInput = await askUrl(prompter)
-      } catch (e) {
-        prompter.close()
-        throw e
-      }
+      urlInput = await askUrl(getPrompter())
     }
     try {
       session = parseSessionUrl(urlInput)
@@ -787,13 +821,8 @@ async function main() {
   let cookies
   for (;;) {
     if (cookiesInput === null) {
-      try {
-        cookies = await askCookies(prompter, session.sessionUrl)
-        break
-      } catch (e) {
-        prompter.close()
-        throw e
-      }
+      cookies = await askCookies(getPrompter(), session.sessionUrl)
+      break
     } else {
       try {
         cookies = normalizeCookies(cookiesInput, session.sessionUrl)
@@ -805,7 +834,10 @@ async function main() {
     }
   }
 
-  prompter.close()
+  if (prompter) {
+    prompter.close()
+    prompter = null
+  }
 
   let attempts = 0
   for (;;) {
@@ -813,7 +845,7 @@ async function main() {
       await connect(args, session, cookies)
       break
     } catch (e) {
-      if (e instanceof AuthError && attempts < 2) {
+      if (e instanceof AuthError && !args.check && attempts < 2) {
         attempts++
         console.error(e.message)
         console.error('Pega unas cookies nuevas para reintentar.')
@@ -832,12 +864,13 @@ async function main() {
 
 if (require.main === module) {
   main().catch((e) => {
-    if (e instanceof UsageError) {
+    if (e instanceof Error) {
       console.error('\nError: ' + e.message)
+      if (process.env.RPI_CONNECT_DEBUG === '1' && e.stack) console.error(e.stack)
       process.exitCode = 1
       return
     }
-    console.error('\nError: ' + (e && e.stack ? e.stack : String(e)))
+    console.error('\nError: ' + String(e))
     process.exitCode = 1
   })
 }

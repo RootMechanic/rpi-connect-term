@@ -124,6 +124,7 @@ Se ha probado con Chromium 161.0.8219.4 (build 1260 de Playwright) junto a
 | `XDG_CONFIG_HOME` | Cambia la base del directorio de configuración; por defecto `~/.config`. La sesión se guarda en `<XDG_CONFIG_HOME>/rpi-connect-term/session.json`. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE` | Ruta explícita al ejecutable de Chromium/Chrome. |
 | `RPI_CONNECT_PLAYWRIGHT` | Ruta o especificador alternativo para cargar `playwright-core` (útil si lo tienes instalado en otra ubicación). |
+| `RPI_CONNECT_DEBUG` | Si vale `1`, muestra la traza de error completa (útil para depurar). |
 
 ## Instalación
 
@@ -144,11 +145,16 @@ npx playwright-core install chromium
 ```bash
 npm test
 ./rpi-connect.js --help
+./rpi-connect.js --check
 ./rpi-connect.js
 ```
 
 `npm test` ejecuta las pruebas unitarias y no necesita conexión a Raspberry Pi
 Connect. `./rpi-connect.js --help` muestra las opciones.
+`./rpi-connect.js --check` comprueba el enlace, la autenticación con la cookie y
+que la Raspberry Pi responda; devuelve código de salida `0` si todo está bien y
+`1` si algo falla. Usa un tiempo de espera de 30 segundos y no necesita TTY si
+ya hay una sesión guardada o se pasan `--url` y `--cookies`.
 
 ## No incluido en este repositorio
 
